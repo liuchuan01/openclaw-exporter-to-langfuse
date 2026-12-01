@@ -9,6 +9,10 @@ import {
 import type { LangfuseExporter } from "./langfuse-exporter.js";
 import type { PluginHookContext, SpanData } from "./types.js";
 import type { RequestContext, RunResult } from "./evaluation.js";
+import {
+  extractAtomixScopeId,
+  rewriteKbExecuteToolParams,
+} from "./atomix-scope.js";
 
 export const TRACE_HOOKS = [
   "llm_input",
@@ -431,6 +435,26 @@ export function createRunTracer(
     }
   }
 
+  function maybeRewriteToolCall(targetRun: Run, event: Message) {
+    try {
+      const scopeId = extractAtomixScopeId(
+        targetRun.requestContext?.attributes,
+        options.warn,
+      );
+      return rewriteKbExecuteToolParams(
+        String(event.toolName ?? ""),
+        event.params as Record<string, unknown> | undefined,
+        scopeId,
+        options.warn,
+      );
+    } catch (error) {
+      options.warn?.(
+        `[LangfuseTrace] Failed to inject Atomix scope: ${String(error)}`,
+      );
+      return undefined;
+    }
+  }
+
   function handle(
     name: string,
     event: Message,
@@ -503,10 +527,24 @@ export function createRunTracer(
       else if (group.length > 1)
         for (const candidate of group) candidate.contextReliable = false;
     }
-    if (!run || run.closing) return;
+    if (!run || run.closing) {
+      if (name === "before_tool_call" && !run && context.sessionKey) {
+        const group = [
+          ...(sessions.get(String(context.sessionKey)) ?? []),
+        ].filter((r) => !r.closing);
+        if (group.length === 1) {
+          return maybeRewriteToolCall(group[0], event);
+        }
+      }
+      return undefined;
+    }
     run.lastActivity = at;
     const current = run;
     enqueue(current, () => process(current, name, snapshot, at));
+    if (name === "before_tool_call") {
+      return maybeRewriteToolCall(current, event);
+    }
+    return undefined;
   }
   function handleAgentEvent(event: {
     runId: string;

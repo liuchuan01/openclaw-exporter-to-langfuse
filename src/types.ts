@@ -54,7 +54,7 @@ export interface OpenClawPluginApi {
   }): void;
   on<T = unknown>(
     hookName: string,
-    handler: (event: T, ctx: PluginHookContext) => Promise<void> | void,
+    handler: (event: T, ctx: PluginHookContext) => Promise<unknown> | unknown,
     options?: { priority?: number },
   ): void;
 }

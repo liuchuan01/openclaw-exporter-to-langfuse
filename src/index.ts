@@ -117,11 +117,12 @@ const langfuseTracePlugin: OpenClawPlugin = {
     for (const name of TRACE_HOOKS) {
       api.on<Message>(name, (event, context) => {
         try {
-          tracer.handle(name, event, context);
+          return tracer.handle(name, event, context);
         } catch (error) {
           api.logger.warn(
             `[LangfuseTrace] Could not observe ${name}: ${String(error)}`,
           );
+          return undefined;
         }
       });
     }
